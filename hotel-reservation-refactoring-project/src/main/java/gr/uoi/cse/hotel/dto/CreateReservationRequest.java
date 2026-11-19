@@ -30,11 +30,9 @@ public class CreateReservationRequest {
     private String paymentMethod = "CARD";
     private boolean sendConfirmation = true;
 
-    // Constructor
     public CreateReservationRequest() {
     }
 
-    // Getters and Setters
 
     public Long getGuestId() {
         return guestId;

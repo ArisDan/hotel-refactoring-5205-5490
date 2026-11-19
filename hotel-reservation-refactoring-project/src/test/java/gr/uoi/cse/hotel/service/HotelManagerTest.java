@@ -3,13 +3,17 @@ package gr.uoi.cse.hotel.service;
 import gr.uoi.cse.hotel.model.*;
 import gr.uoi.cse.hotel.repository.*;
 import gr.uoi.cse.hotel.dto.CreateReservationRequest;
+import gr.uoi.cse.hotel.dto.UpdateReservationRequest;
 import org.junit.jupiter.api.*;
 import org.mockito.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import org.springframework.test.util.ReflectionTestUtils;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import java.time.LocalDateTime;
+
 
 class HotelManagerTest {
 
@@ -234,184 +238,341 @@ class HotelManagerTest {
 	}
 	
 
-@Test
-void createReservationFullProcessTest() {
+	@Test
+	void createReservationFullProcessTest() {
+	
+	    guest.setVip(true);
+	
+	    CreateReservationRequest request =
+	        new CreateReservationRequest();
+	
+	    request.setGuestId(1L);
+	    request.setRoomId(1L);
+	    request.setCheckIn(LocalDate.of(2030, 2, 4));
+	    request.setCheckOut(LocalDate.of(2030, 2, 6));
+	    request.setAdults(1);
+	    request.setChildren(0);
+	    request.setBreakfast(true);
+	    request.setParking(true);
+	    request.setAirportTransfer(true);
+	    request.setSpecialRequests(" quiet ");
+	    request.setSource("DIRECT");
+	    request.setPromoCode("SUMMER10");
+	    request.setDeposit(new BigDecimal("50"));
+	    request.setPaymentMethod("CARD");
+	    request.setSendConfirmation(true);
+	
+	    Reservation result =
+	        manager.createReservation(request, "test");
+	
+	    assertNotNull(result);
+	    assertTrue(result.getCode().startsWith("RSV-"));
+	
+	    assertSame(guest, result.getGuest());
+	    assertSame(room, result.getRoom());
+	
+	    assertEquals(
+	        request.getCheckIn(),
+	        result.getCheckInDate()
+	    );
+	
+	    assertEquals(
+	        request.getCheckOut(),
+	        result.getCheckOutDate()
+	    );
+	
+	    assertEquals(1, result.getAdults());
+	    assertEquals(0, result.getChildren());
+	
+	    assertTrue(result.isBreakfast());
+	    assertTrue(result.isParking());
+	    assertTrue(result.isAirportTransfer());
+	
+	    assertEquals("quiet", result.getSpecialRequests());
+	    assertEquals("DIRECT", result.getSource());
 
-    // 1. Prepare request
-    guest.setVip(true);
+	    verify(reservations).overlapping(
+	        1L,
+	        request.getCheckIn(),
+	        request.getCheckOut()
+	    );
 
-    CreateReservationRequest request =
-        new CreateReservationRequest();
+	    assertEquals(
+	        new BigDecimal("200.00"),
+	        result.getRoomAmount()
+	    );
+	
+	    assertEquals(
+	        0,
+	        new BigDecimal("85").compareTo(
+	            result.getExtrasAmount()
+	        )
+	    );
+	
+	    assertEquals(
+	        0,
+	        new BigDecimal("48.50").compareTo(
+	            result.getDiscountAmount()
+	        )
+	    );
+	
+	    assertEquals(
+	        new BigDecimal("236.50"),
+	        result.getTotalAmount()
+	    );
 
-    request.setGuestId(1L);
-    request.setRoomId(1L);
-    request.setCheckIn(LocalDate.of(2030, 2, 4));
-    request.setCheckOut(LocalDate.of(2030, 2, 6));
-    request.setAdults(1);
-    request.setChildren(0);
-    request.setBreakfast(true);
-    request.setParking(true);
-    request.setAirportTransfer(true);
-    request.setSpecialRequests(" quiet ");
-    request.setSource("DIRECT");
-    request.setPromoCode("SUMMER10");
-    request.setDeposit(new BigDecimal("50"));
-    request.setPaymentMethod("CARD");
-    request.setSendConfirmation(true);
+	    assertEquals(
+	        ReservationStatus.CONFIRMED,
+	        result.getStatus()
+	    );
+	
+	    assertEquals(
+	        PaymentStatus.PARTIALLY_PAID,
+	        result.getPaymentStatus()
+	    );
+	
+	    assertEquals(
+	        new BigDecimal("50"),
+	        result.getPaidAmount()
+	    );
+	
+	    ArgumentCaptor<Payment> paymentCaptor =
+	        ArgumentCaptor.forClass(Payment.class);
+	
+	    verify(payments).save(paymentCaptor.capture());
+	
+	    Payment payment = paymentCaptor.getValue();
+	
+	    assertSame(result, payment.getReservation());
+	    assertEquals(new BigDecimal("50"), payment.getAmount());
+	    assertEquals("CARD", payment.getMethod());
+	
+	    assertEquals(
+	        "DEPOSIT-" + result.getCode(),
+	        payment.getReference()
+	    );
+	
+	    assertFalse(payment.isRefund());
 
-    // 2. Create reservation
-    Reservation result =
-        manager.createReservation(request, "test");
+	    verify(reservations, times(2)).save(same(result));
+	
+	    assertNotNull(result.getCreatedAt());
+	
+	    assertEquals(
+	        result.getCreatedAt(),
+	        result.getUpdatedAt()
+	    );
 
-    // 3. Verify reservation details
-    assertNotNull(result);
-    assertTrue(result.getCode().startsWith("RSV-"));
+	    ArgumentCaptor<HotelEvent> eventCaptor =
+	        ArgumentCaptor.forClass(HotelEvent.class);
+	
+	    verify(events, times(2)).save(eventCaptor.capture());
+	
+	    List<HotelEvent> savedEvents =
+	        eventCaptor.getAllValues();
+	
+	    HotelEvent paymentEvent = savedEvents.get(0);
+	    HotelEvent creationEvent = savedEvents.get(1);
+	
+	    assertEquals("PAYMENT", paymentEvent.getEntityType());
+	    assertEquals("RECEIVED", paymentEvent.getAction());
+	
+	    assertEquals(
+	        "RESERVATION",
+	        creationEvent.getEntityType()
+	    );
+	
+	    assertEquals("CREATED", creationEvent.getAction());
+	    assertEquals("test", creationEvent.getActor());
+	
+	    assertEquals(
+	        "room=102, total=236.50",
+	        creationEvent.getDetails()
+	    );
+	
+	    assertEquals(
+	        result.getCreatedAt(),
+	        creationEvent.getOccurredAt()
+	    );
 
-    assertSame(guest, result.getGuest());
-    assertSame(room, result.getRoom());
+	    String expectedMessage =
+	        "TO=maria@example.com"
+	        + "|SUBJECT=Reservation " + result.getCode()
+	        + "|BODY=Stay " + request.getCheckIn()
+	        + " to " + request.getCheckOut()
+	        + ", total EUR 236.50";
+	
+	    assertEquals(
+	        List.of(expectedMessage),
+	        manager.outbox()
+	    );
+	}
+	
+	
+	@Test
+	void updateReservationFullProcessTest() {
 
-    assertEquals(
-        request.getCheckIn(),
-        result.getCheckInDate()
-    );
+	    Reservation original = reservation(
+	        ReservationStatus.CONFIRMED,
+	        new BigDecimal("200.00")
+	    );
+	
+	    ReflectionTestUtils.setField(original, "id", 5L);
+	
+	    original.setCode("RSV-X");
+	    original.setCheckInDate(LocalDate.of(2030, 1, 10));
+	    original.setCheckOutDate(LocalDate.of(2030, 1, 12));
+	    original.setPaidAmount(new BigDecimal("50"));
+	    original.setPaymentStatus(PaymentStatus.PARTIALLY_PAID);
+	
+	    LocalDateTime createdAt =
+	        LocalDateTime.of(2026, 11, 1, 10, 0);
+	
+	    original.setCreatedAt(createdAt);
+	    guest.setVip(true);
+	
+	    when(reservations.findById(5L))
+	        .thenReturn(Optional.of(original));
 
-    assertEquals(
-        request.getCheckOut(),
-        result.getCheckOutDate()
-    );
+	    Room newRoom = new Room(
+	        "205",
+	        RoomType.DOUBLE,
+	        2,
+	        new BigDecimal("100")
+	    );
+	
+	    when(rooms.findById(2L))
+	        .thenReturn(Optional.of(newRoom));
 
-    assertEquals(1, result.getAdults());
-    assertEquals(0, result.getChildren());
+	    UpdateReservationRequest request =
+	        new UpdateReservationRequest();
+	
+	    request.setRoomId(2L);
+	    request.setCheckIn(LocalDate.of(2030, 2, 4));
+	    request.setCheckOut(LocalDate.of(2030, 2, 6));
+	    request.setAdults(1);
+	    request.setChildren(0);
+	    request.setBreakfast(true);
+	    request.setParking(true);
+	    request.setAirportTransfer(true);
+	    request.setSpecialRequests(" quiet ");
+	    request.setSource("DIRECT");
+	    request.setPromoCode("SUMMER10");
+	    request.setNotifyGuest(true);
 
-    assertTrue(result.isBreakfast());
-    assertTrue(result.isParking());
-    assertTrue(result.isAirportTransfer());
+	    when(reservations.overlapping(
+	        2L, request.getCheckIn(), request.getCheckOut()
+	    )).thenReturn(List.of(original));
 
-    assertEquals("quiet", result.getSpecialRequests());
-    assertEquals("DIRECT", result.getSource());
+	    Reservation updated =
+	        manager.updateReservation(5L, request, "test");
 
-    // 4. Verify availability check
-    verify(reservations).overlapping(
-        1L,
-        request.getCheckIn(),
-        request.getCheckOut()
-    );
+	    assertSame(original, updated);
+	    assertEquals("RSV-X", updated.getCode());
+	    assertSame(guest, updated.getGuest());
+	    assertSame(newRoom, updated.getRoom());
+	
+	    assertEquals(
+	        request.getCheckIn(),
+	        updated.getCheckInDate()
+	    );
+	
+	    assertEquals(
+	        request.getCheckOut(),
+	        updated.getCheckOutDate()
+	    );
+	
+	    assertEquals(1, updated.getAdults());
+	    assertEquals(0, updated.getChildren());
+	
+	    assertTrue(updated.isBreakfast());
+	    assertTrue(updated.isParking());
+	    assertTrue(updated.isAirportTransfer());
+	
+	    assertEquals("quiet", updated.getSpecialRequests());
+	    assertEquals("DIRECT", updated.getSource());
 
-    // 5. Verify pricing
-    assertEquals(
-        new BigDecimal("200.00"),
-        result.getRoomAmount()
-    );
+	    verify(reservations).overlapping(
+	        2L,
+	        request.getCheckIn(),
+	        request.getCheckOut()
+	    );
 
-    assertEquals(
-        0,
-        new BigDecimal("85").compareTo(
-            result.getExtrasAmount()
-        )
-    );
+	    assertEquals(
+	        new BigDecimal("200.00"),
+	        updated.getRoomAmount()
+	    );
+	
+	    assertEquals(
+	        0,
+	        new BigDecimal("85").compareTo(
+	            updated.getExtrasAmount()
+	        )
+	    );
+	
+	    assertEquals(
+	        new BigDecimal("48.50"),
+	        updated.getDiscountAmount()
+	    );
+	
+	    assertEquals(
+	        new BigDecimal("236.50"),
+	        updated.getTotalAmount()
+	    );
 
-    assertEquals(
-        0,
-        new BigDecimal("48.50").compareTo(
-            result.getDiscountAmount()
-        )
-    );
+	    assertEquals(
+	        ReservationStatus.CONFIRMED,
+	        updated.getStatus()
+	    );
+	
+	    assertEquals(
+	        PaymentStatus.PARTIALLY_PAID,
+	        updated.getPaymentStatus()
+	    );
+	
+	    assertEquals(
+	        new BigDecimal("50"),
+	        updated.getPaidAmount()
+	    );
+	
+	    verifyNoInteractions(payments);
 
-    assertEquals(
-        new BigDecimal("236.50"),
-        result.getTotalAmount()
-    );
+	    verify(reservations).save(same(original));
+	
+	    assertEquals(createdAt, updated.getCreatedAt());
+	    assertNotNull(updated.getUpdatedAt());
 
-    // 6. Verify deposit and payment
-    assertEquals(
-        ReservationStatus.CONFIRMED,
-        result.getStatus()
-    );
+	    ArgumentCaptor<HotelEvent> eventCaptor =
+	        ArgumentCaptor.forClass(HotelEvent.class);
+	
+	    verify(events).save(eventCaptor.capture());
+	
+	    HotelEvent event = eventCaptor.getValue();
+	
+	    assertEquals("RESERVATION", event.getEntityType());
+	    assertEquals(5L, event.getEntityId());
+	    assertEquals("UPDATED", event.getAction());
+	    assertEquals("test", event.getActor());
+	
+	    String expectedChanges =
+	        "room=102->205"
+	        + ", dates=2030-01-10/2030-01-12"
+	        + "->2030-02-04/2030-02-06"
+	        + ", total=200.00->236.50";
+	
+	    assertEquals(expectedChanges, event.getDetails());
+	    assertNotNull(event.getOccurredAt());
 
-    assertEquals(
-        PaymentStatus.PARTIALLY_PAID,
-        result.getPaymentStatus()
-    );
-
-    assertEquals(
-        new BigDecimal("50"),
-        result.getPaidAmount()
-    );
-
-    ArgumentCaptor<Payment> paymentCaptor =
-        ArgumentCaptor.forClass(Payment.class);
-
-    verify(payments).save(paymentCaptor.capture());
-
-    Payment payment = paymentCaptor.getValue();
-
-    assertSame(result, payment.getReservation());
-    assertEquals(new BigDecimal("50"), payment.getAmount());
-    assertEquals("CARD", payment.getMethod());
-
-    assertEquals(
-        "DEPOSIT-" + result.getCode(),
-        payment.getReference()
-    );
-
-    assertFalse(payment.isRefund());
-
-    // 7. Verify persistence
-    verify(reservations, times(2)).save(same(result));
-
-    assertNotNull(result.getCreatedAt());
-
-    assertEquals(
-        result.getCreatedAt(),
-        result.getUpdatedAt()
-    );
-
-    // 8. Verify audit events
-    ArgumentCaptor<HotelEvent> eventCaptor =
-        ArgumentCaptor.forClass(HotelEvent.class);
-
-    verify(events, times(2)).save(eventCaptor.capture());
-
-    List<HotelEvent> savedEvents =
-        eventCaptor.getAllValues();
-
-    HotelEvent paymentEvent = savedEvents.get(0);
-    HotelEvent creationEvent = savedEvents.get(1);
-
-    assertEquals("PAYMENT", paymentEvent.getEntityType());
-    assertEquals("RECEIVED", paymentEvent.getAction());
-
-    assertEquals(
-        "RESERVATION",
-        creationEvent.getEntityType()
-    );
-
-    assertEquals("CREATED", creationEvent.getAction());
-    assertEquals("test", creationEvent.getActor());
-
-    assertEquals(
-        "room=102, total=236.50",
-        creationEvent.getDetails()
-    );
-
-    assertEquals(
-        result.getCreatedAt(),
-        creationEvent.getOccurredAt()
-    );
-
-    // 9. Verify confirmation message
-    String expectedMessage =
-        "TO=maria@example.com"
-        + "|SUBJECT=Reservation " + result.getCode()
-        + "|BODY=Stay " + request.getCheckIn()
-        + " to " + request.getCheckOut()
-        + ", total EUR 236.50";
-
-    assertEquals(
-        List.of(expectedMessage),
-        manager.outbox()
-    );
-}
+	    String expectedMessage =
+	        "TO=maria@example.com"
+	        + "|SUBJECT=Reservation updated"
+	        + "|BODY=" + expectedChanges;
+	
+	    assertEquals(
+	        List.of(expectedMessage),
+	        manager.outbox()
+	    );
+	}
 
 	private Reservation reservation(ReservationStatus status, BigDecimal total) {
 		Reservation r = new Reservation();

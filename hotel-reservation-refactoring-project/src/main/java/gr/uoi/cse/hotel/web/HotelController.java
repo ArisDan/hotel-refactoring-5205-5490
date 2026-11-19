@@ -3,6 +3,7 @@ package gr.uoi.cse.hotel.web;
 import gr.uoi.cse.hotel.model.*;
 import gr.uoi.cse.hotel.service.HotelManager;
 import gr.uoi.cse.hotel.dto.CreateReservationRequest;
+import gr.uoi.cse.hotel.dto.UpdateReservationRequest;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.*;
 import org.springframework.stereotype.Controller;
@@ -10,6 +11,8 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.validation.BindingResult;
+import org.springframework.web.server.ResponseStatusException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Map;
@@ -114,27 +117,44 @@ public class HotelController {
 	}
 
 	@PostMapping("/reservations/{id}")
-	public String update(@PathVariable Long id, @RequestParam Long roomId,
-			@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkIn,
-			@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut, @RequestParam int adults,
-			@RequestParam(defaultValue = "0") int children, @RequestParam(defaultValue = "false") boolean breakfast,
-			@RequestParam(defaultValue = "false") boolean parking,
-			@RequestParam(defaultValue = "false") boolean airportTransfer,
-			@RequestParam(required = false) String specialRequests, @RequestParam String source,
-			@RequestParam(required = false) String promoCode, @RequestParam(defaultValue = "reception") String actor,
-			@RequestParam(defaultValue = "true") boolean notifyGuest, RedirectAttributes f) {
-		try {
-			manager.updateReservation(id, roomId, checkIn, checkOut, adults, children, breakfast, parking,
-					airportTransfer, specialRequests, source, promoCode, actor, notifyGuest);
-			f.addFlashAttribute("message", "Reservation updated");
-			return "redirect:/reservations/" + id;
+	public String update(
+	        @PathVariable Long id,
+	        @ModelAttribute UpdateReservationRequest request,
+	        BindingResult bindingResult,
+	        @RequestParam Map<String, String> parameters,
+	        @RequestParam(defaultValue = "reception") String actor,
+	        RedirectAttributes f)
+	        throws MissingServletRequestParameterException {
 
-		} catch (RuntimeException e) {
-			f.addFlashAttribute("error", e.getMessage());
-			return "redirect:/reservations/" + id + "/edit";
+	    requireParameter(parameters, "roomId", "Long");
+	    requireParameter(parameters, "checkIn", "LocalDate");
+	    requireParameter(parameters, "checkOut", "LocalDate");
+	    requireParameter(parameters, "adults", "int");
+	    requireParameter(parameters, "source", "String");
 
-		}
+	    if (bindingResult.hasErrors()) {
+	        throw new ResponseStatusException(
+	            HttpStatus.BAD_REQUEST,
+	            "Invalid reservation parameters"
+	        );
+	    }
 
+	    try {
+	        manager.updateReservation(id, request, actor);
+
+	        f.addFlashAttribute(
+	            "message",
+	            "Reservation updated"
+	        );
+
+	        return "redirect:/reservations/" + id;
+
+	    } catch (RuntimeException e) {
+
+	        f.addFlashAttribute("error", e.getMessage());
+
+	        return "redirect:/reservations/" + id + "/edit";
+	    }
 	}
 
 	@PostMapping("/reservations/{id}/cancel")
