@@ -2,14 +2,17 @@ package gr.uoi.cse.hotel.web;
 
 import gr.uoi.cse.hotel.model.*;
 import gr.uoi.cse.hotel.service.HotelManager;
+import gr.uoi.cse.hotel.dto.CreateReservationRequest;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.*;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Map;
 
 @Controller
 public class HotelController {
@@ -51,30 +54,47 @@ public class HotelController {
 	}
 
 	@PostMapping("/reservations")
-	public String create(@RequestParam Long guestId, @RequestParam Long roomId,
-			@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkIn,
-			@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut, @RequestParam int adults,
-			@RequestParam(defaultValue = "0") int children, @RequestParam(defaultValue = "false") boolean breakfast,
-			@RequestParam(defaultValue = "false") boolean parking,
-			@RequestParam(defaultValue = "false") boolean airportTransfer,
-			@RequestParam(required = false) String specialRequests, @RequestParam String source,
-			@RequestParam(required = false) String promoCode, @RequestParam(defaultValue = "0") BigDecimal deposit,
-			@RequestParam(defaultValue = "CARD") String paymentMethod,
-			@RequestParam(defaultValue = "reception") String actor,
-			@RequestParam(defaultValue = "true") boolean sendConfirmation, RedirectAttributes f) {
-		try {
-			Reservation r = manager.createReservation(guestId, roomId, checkIn, checkOut, adults, children, breakfast,
-					parking, airportTransfer, specialRequests, source, promoCode, deposit, paymentMethod, actor,
-					sendConfirmation);
-			f.addFlashAttribute("message", "Reservation " + r.getCode() + " created");
-			return "redirect:/reservations/" + r.getId();
+	public String create(
+	        @ModelAttribute CreateReservationRequest request,
+	        @RequestParam Map<String, String> parameters,
+	        @RequestParam(defaultValue = "reception") String actor,
+	        RedirectAttributes f)
+	        throws MissingServletRequestParameterException {
 
-		} catch (RuntimeException e) {
-			f.addFlashAttribute("error", e.getMessage());
-			return "redirect:/reservations/new";
+	    requireParameter(parameters, "guestId", "Long");
+	    requireParameter(parameters, "roomId", "Long");
+	    requireParameter(parameters, "checkIn", "LocalDate");
+	    requireParameter(parameters, "checkOut", "LocalDate");
+	    requireParameter(parameters, "adults", "int");
+	    requireParameter(parameters, "source", "String");
 
-		}
+	    try {
+	        Reservation r = manager.createReservation(request, actor);
 
+	        f.addFlashAttribute(
+	            "message",
+	            "Reservation " + r.getCode() + " created"
+	        );
+
+	        return "redirect:/reservations/" + r.getId();
+
+	    } catch (RuntimeException e) {
+	        f.addFlashAttribute("error", e.getMessage());
+	        return "redirect:/reservations/new";
+	    }
+	}
+	
+	private void requireParameter(
+	        Map<String, String> parameters,
+	        String name,
+	        String type)
+	        throws MissingServletRequestParameterException {
+
+	    if (!parameters.containsKey(name)) {
+	        throw new MissingServletRequestParameterException(
+	            name, type
+	        );
+	    }
 	}
 
 	@GetMapping("/reservations/{id}")
