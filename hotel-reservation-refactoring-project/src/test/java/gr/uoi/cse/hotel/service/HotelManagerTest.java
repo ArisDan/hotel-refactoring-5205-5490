@@ -5,6 +5,8 @@ import gr.uoi.cse.hotel.repository.*;
 import gr.uoi.cse.hotel.dto.CreateReservationRequest;
 import gr.uoi.cse.hotel.dto.UpdateReservationRequest;
 import gr.uoi.cse.hotel.dto.CancellationRequest;
+import gr.uoi.cse.hotel.dto.GuestData;
+import gr.uoi.cse.hotel.dto.PricingRequest;
 import org.junit.jupiter.api.*;
 import org.mockito.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -41,52 +43,125 @@ class HotelManagerTest {
 		when(payments.save(any())).thenAnswer(x -> x.getArgument(0));
 
 	}
+	
+	private GuestData guestData(String email) {
+
+	    GuestData data = new GuestData();
+
+	    data.setFirstName(" Anna ");
+	    data.setLastName(" Smith ");
+	    data.setEmail(email);
+	    data.setPhone(" 6900000001 ");
+	    data.setCountry(" Greece ");
+	    data.setDocumentNumber(" AB123 ");
+	    data.setVip(true);
+
+	    return data;
+	}
+	
+	private PricingRequest pricingRequest(
+	        LocalDate checkIn,
+	        LocalDate checkOut) {
+
+	    PricingRequest request = new PricingRequest();
+
+	    request.setRoomId(1L);
+	    request.setCheckIn(checkIn);
+	    request.setCheckOut(checkOut);
+	    request.setAdults(1);
+
+	    return request;
+	}
 
 	@Test
 	void rejectsDepartureBeforeArrival() {
-		IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> manager.quoteReservation(1L,
-				LocalDate.of(2027, 1, 4), LocalDate.of(2027, 1, 3), 1, 0, false, false, false, null, false));
-		assertTrue(e.getMessage().contains("Check-out"));
 
+	    PricingRequest request = pricingRequest(
+	        LocalDate.of(2027, 1, 4),
+	        LocalDate.of(2027, 1, 3)
+	    );
+
+	    IllegalArgumentException e = assertThrows(
+	        IllegalArgumentException.class,
+	        () -> manager.quoteReservation(request)
+	    );
+
+	    assertTrue(e.getMessage().contains("Check-out"));
 	}
 
 	@Test
 	void rejectsCapacityOverflow() {
-		assertThrows(IllegalArgumentException.class, () -> manager.quoteReservation(1L, LocalDate.of(2027, 1, 4),
-				LocalDate.of(2027, 1, 6), 2, 1, false, false, false, null, false));
 
+	    PricingRequest request = pricingRequest(
+	        LocalDate.of(2027, 1, 4),
+	        LocalDate.of(2027, 1, 6)
+	    );
+
+	    request.setAdults(2);
+	    request.setChildren(1);
+
+	    assertThrows(
+	        IllegalArgumentException.class,
+	        () -> manager.quoteReservation(request)
+	    );
 	}
 
 	@Test
 	void calculatesTwoOrdinaryWeekNights() {
-		BigDecimal result = manager.quoteReservation(1L, LocalDate.of(2027, 2, 1), LocalDate.of(2027, 2, 3), 1, 0,
-				false, false, false, null, false);
-		assertEquals(new BigDecimal("200.00"), result);
 
+	    PricingRequest request = pricingRequest(
+	        LocalDate.of(2027, 2, 1),
+	        LocalDate.of(2027, 2, 3)
+	    );
+
+	    BigDecimal result = manager.quoteReservation(request);
+
+	    assertEquals(new BigDecimal("200.00"), result);
 	}
 
 	@Test
 	void addsBreakfastPerPersonPerNight() {
-		BigDecimal result = manager.quoteReservation(1L, LocalDate.of(2027, 2, 1), LocalDate.of(2027, 2, 3), 2, 0, true,
-				false, false, null, false);
-		assertEquals(new BigDecimal("248.00"), result);
 
+	    PricingRequest request = pricingRequest(
+	        LocalDate.of(2027, 2, 1),
+	        LocalDate.of(2027, 2, 3)
+	    );
+
+	    request.setAdults(2);
+	    request.setBreakfast(true);
+
+	    BigDecimal result = manager.quoteReservation(request);
+
+	    assertEquals(new BigDecimal("248.00"), result);
 	}
 
 	@Test
 	void appliesVipDiscountToRoomAndExtras() {
-		BigDecimal result = manager.quoteReservation(1L, LocalDate.of(2027, 2, 1), LocalDate.of(2027, 2, 3), 1, 0, true,
-				false, false, null, true);
-		assertEquals(new BigDecimal("201.60"), result);
 
+	    PricingRequest request = pricingRequest(
+	        LocalDate.of(2027, 2, 1),
+	        LocalDate.of(2027, 2, 3)
+	    );
+
+	    request.setBreakfast(true);
+	    request.setVip(true);
+
+	    BigDecimal result = manager.quoteReservation(request);
+
+	    assertEquals(new BigDecimal("201.60"), result);
 	}
 
 	@Test
 	void includesFridayWeekendSurcharge() {
-		BigDecimal result = manager.quoteReservation(1L, LocalDate.of(2027, 2, 5), LocalDate.of(2027, 2, 6), 1, 0,
-				false, false, false, null, false);
-		assertEquals(new BigDecimal("115.00"), result);
 
+	    PricingRequest request = pricingRequest(
+	        LocalDate.of(2027, 2, 5),
+	        LocalDate.of(2027, 2, 6)
+	    );
+
+	    BigDecimal result = manager.quoteReservation(request);
+
+	    assertEquals(new BigDecimal("115.00"), result);
 	}
 
 	@Test
@@ -739,5 +814,142 @@ class HotelManagerTest {
 		r.setCheckOutDate(LocalDate.now().plusDays(12));
 		return r;
 
+	}
+	
+	@Test
+	void createGuestFullProcessTest() {
+
+	    GuestData data = guestData("Anna@EXAMPLE.COM");
+
+	    when(guests.findByEmailIgnoreCase("Anna@EXAMPLE.COM"))
+	        .thenReturn(Optional.empty());
+
+	    // Simulate database-generated guest ID
+	    when(guests.save(any(Guest.class))).thenAnswer(invocation -> {
+	        Guest saved = invocation.getArgument(0);
+	        ReflectionTestUtils.setField(saved, "id", 7L);
+	        return saved;
+	    });
+
+	    Guest result = manager.createGuest(data, "test", true);
+
+	    // Check stored guest information
+	    assertEquals(7L, result.getId());
+	    assertEquals("Anna", result.getFirstName());
+	    assertEquals("Smith", result.getLastName());
+	    assertEquals("anna@example.com", result.getEmail());
+	    assertEquals("6900000001", result.getPhone());
+	    assertEquals("Greece", result.getCountry());
+	    assertEquals("AB123", result.getDocumentNumber());
+	    assertTrue(result.isVip());
+
+	    verify(guests).save(same(result));
+
+	    // Check audit event
+	    ArgumentCaptor<HotelEvent> eventCaptor =
+	        ArgumentCaptor.forClass(HotelEvent.class);
+
+	    verify(events).save(eventCaptor.capture());
+
+	    HotelEvent event = eventCaptor.getValue();
+
+	    assertEquals("GUEST", event.getEntityType());
+	    assertEquals(7L, event.getEntityId());
+	    assertEquals("CREATED", event.getAction());
+	    assertEquals("test", event.getActor());
+	    assertEquals(
+	        "email=anna@example.com, vip=true",
+	        event.getDetails()
+	    );
+	    assertNotNull(event.getOccurredAt());
+
+	    // Check welcome notification
+	    assertEquals(
+	        List.of(
+	            "TO=anna@example.com"
+	            + "|SUBJECT=Welcome"
+	            + "|BODY=Welcome Anna"
+	        ),
+	        manager.outbox()
+	    );
+	}
+	
+	@Test
+	void updateGuestKeepingOwnEmailTest() {
+
+	    ReflectionTestUtils.setField(guest, "id", 1L);
+
+	    GuestData data = guestData("Maria@EXAMPLE.COM");
+
+	    when(guests.findByEmailIgnoreCase("Maria@EXAMPLE.COM"))
+	        .thenReturn(Optional.of(guest));
+
+	    Guest result = manager.updateGuest(
+	        1L, data, "test", true
+	    );
+
+	    assertSame(guest, result);
+
+	    // Check updated information
+	    assertEquals("Anna", result.getFirstName());
+	    assertEquals("Smith", result.getLastName());
+	    assertEquals("maria@example.com", result.getEmail());
+	    assertEquals("6900000001", result.getPhone());
+	    assertEquals("Greece", result.getCountry());
+	    assertEquals("AB123", result.getDocumentNumber());
+	    assertTrue(result.isVip());
+
+	    verify(guests).save(same(guest));
+
+	    // Check audit event
+	    ArgumentCaptor<HotelEvent> eventCaptor =
+	        ArgumentCaptor.forClass(HotelEvent.class);
+
+	    verify(events).save(eventCaptor.capture());
+
+	    HotelEvent event = eventCaptor.getValue();
+
+	    assertEquals("GUEST", event.getEntityType());
+	    assertEquals(1L, event.getEntityId());
+	    assertEquals("UPDATED", event.getAction());
+	    assertEquals("test", event.getActor());
+
+	    assertEquals(
+	        "maria@example.com->Maria@EXAMPLE.COM",
+	        event.getDetails()
+	    );
+
+	    // Check update notification
+	    assertEquals(
+	        List.of(
+	            "TO=maria@example.com"
+	            + "|SUBJECT=Profile updated"
+	            + "|BODY=Your guest profile was updated"
+	        ),
+	        manager.outbox()
+	    );
+	}
+	
+	@Test
+	void rejectsDuplicateEmailWhenCreatingGuest() {
+
+	    GuestData data = guestData("maria@example.com");
+
+	    when(guests.findByEmailIgnoreCase("maria@example.com"))
+	        .thenReturn(Optional.of(guest));
+
+	    IllegalArgumentException exception = assertThrows(
+	        IllegalArgumentException.class,
+	        () -> manager.createGuest(data, "test", true)
+	    );
+
+	    assertTrue(
+	        exception.getMessage().contains("Email already registered")
+	    );
+
+	    verify(guests, never()).save(any(Guest.class));
+	    verify(events, never()).save(any(HotelEvent.class));
+
+	    assertTrue(manager.outbox().isEmpty());
 	}
 }

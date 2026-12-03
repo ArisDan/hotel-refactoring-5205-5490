@@ -5,6 +5,8 @@ import gr.uoi.cse.hotel.repository.*;
 import gr.uoi.cse.hotel.dto.CreateReservationRequest;
 import gr.uoi.cse.hotel.dto.UpdateReservationRequest;
 import gr.uoi.cse.hotel.dto.CancellationRequest;
+import gr.uoi.cse.hotel.dto.GuestData;
+import gr.uoi.cse.hotel.dto.PricingRequest;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -114,36 +116,47 @@ public class HotelManager {
 
 	}
 
-	public BigDecimal quoteReservation(
-	        Long roomId,
-	        LocalDate checkIn,
-	        LocalDate checkOut,
-	        int adults,
-	        int children,
-	        boolean breakfast,
-	        boolean parking,
-	        boolean transfer,
-	        String promoCode,
-	        boolean vip) {
+	public BigDecimal quoteReservation(PricingRequest request) {
 
-	    if (roomId == null)
+	    // 1. Validate room ID
+	    if (request.getRoomId() == null)
+	        throw new IllegalArgumentException("Room is required");
+
+	    // 2. Validate reservation dates
+	    if (request.getCheckIn() == null ||
+	             request.getCheckOut() == null ||
+	             !request.getCheckOut().isAfter(request.getCheckIn()))
 	        throw new IllegalArgumentException(
-	            "Room is required");
+	            "Check-out must be after check-in"
+	        );
 
-	    if (checkIn == null || checkOut == null ||
-	             !checkOut.isAfter(checkIn))
-	        throw new IllegalArgumentException(
-	            "Check-out must be after check-in");
-
-	    Room room = rooms.findById(roomId)
+	    // 3. Retrieve room
+	    Room room = rooms.findById(request.getRoomId())
 	        .orElseThrow(() ->
-	            new IllegalArgumentException("Room not found"));
+	            new IllegalArgumentException("Room not found")
+	        );
 
-	    if (adults < 1 || adults + children > room.getCapacity())
+	    // 4. Validate room capacity
+	    if (request.getAdults() < 1 ||
+	            request.getAdults() + request.getChildren() >
+	room.getCapacity())
 	        throw new IllegalArgumentException(
-	            "Guest count exceeds room capacity");
+	            "Guest count exceeds room capacity"
+	        );
 
-	    PricingResult price = calculateReservationPrice( room, vip, checkIn, checkOut, adults, children, breakfast, parking, transfer, promoCode);
+	    // 5. Calculate price using shared pricing logic (RF-03)
+	    PricingResult price = calculateReservationPrice(
+	        room,
+	        request.isVip(),
+	        request.getCheckIn(),
+	        request.getCheckOut(),
+	        request.getAdults(),
+	        request.getChildren(),
+	        request.isBreakfast(),
+	        request.isParking(),
+	        request.isTransfer(),
+	        request.getPromoCode()
+	    );
 
 	    return price.getTotalAmount();
 	}
@@ -913,68 +926,181 @@ public class HotelManager {
 
 	}
 
-	public Guest createGuest(String firstName, String lastName, String email, String phone, String country,
-			String documentNumber, boolean vip, String actor, boolean sendWelcome) {
-		List<String> e = new ArrayList<>();
-		if (firstName == null || firstName.trim().length() < 2)
-			e.add("First name must contain at least 2 characters");
-		if (lastName == null || lastName.trim().length() < 2)
-			e.add("Last name must contain at least 2 characters");
-		if (email == null || !email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"))
-			e.add("Valid email is required");
-		if (email != null && guests.findByEmailIgnoreCase(email.trim()).isPresent())
-			e.add("Email already registered");
-		if (phone != null && !phone.isBlank() && !phone.matches("[+0-9 ()-]{7,25}"))
-			e.add("Invalid phone");
-		if (country == null || country.isBlank())
-			e.add("Country is required");
-		if (!e.isEmpty())
-			throw new IllegalArgumentException(String.join("; ", e));
-		Guest g = new Guest(firstName.trim(), lastName.trim(), email.trim().toLowerCase(), clean(phone), country.trim(),
-				clean(documentNumber));
-		g.setVip(vip);
-		g = guests.save(g);
-		events.save(new HotelEvent("GUEST", g.getId(), "CREATED", actor, "email=" + g.getEmail() + ", vip=" + vip,
-				LocalDateTime.now()));
-		if (sendWelcome)
-			outbox.add("TO=" + g.getEmail() + "|SUBJECT=Welcome|BODY=Welcome " + g.getFirstName());
-		return g;
+	public Guest createGuest(
+	        GuestData data,
+	        String actor,
+	        boolean sendWelcome) {
 
+	    // Extract guest information from DTO
+	    String firstName = data.getFirstName();
+	    String lastName = data.getLastName();
+	    String email = data.getEmail();
+	    String phone = data.getPhone();
+	    String country = data.getCountry();
+	    String documentNumber = data.getDocumentNumber();
+	    boolean vip = data.isVip();
+
+	    // Validate guest information
+	    validateGuestInput(
+	        firstName,
+	        lastName,
+	        email,
+	        phone,
+	        country,
+	        null
+	    );
+
+	    // Create guest
+	    Guest g = new Guest(
+	        firstName.trim(),
+	        lastName.trim(),
+	        email.trim().toLowerCase(),
+	        clean(phone),
+	        country.trim(),
+	        clean(documentNumber)
+	    );
+
+	    g.setVip(vip);
+
+	    // Save guest
+	    g = guests.save(g);
+
+	    // Record audit event
+	    events.save(new HotelEvent(
+	        "GUEST",
+	        g.getId(),
+	        "CREATED",
+	        actor,
+	        "email=" + g.getEmail() + ", vip=" + vip,
+	        LocalDateTime.now()
+	    ));
+
+	    // Queue welcome notification
+	    if (sendWelcome) {
+	        outbox.add(
+	            "TO=" + g.getEmail()
+	            + "|SUBJECT=Welcome"
+	            + "|BODY=Welcome " + g.getFirstName()
+	        );
+	    }
+
+	    return g;
+	}
+	
+	private void validateGuestInput(
+	        String firstName,
+	        String lastName,
+	        String email,
+	        String phone,
+	        String country,
+	        Long currentGuestId) {
+
+	    List<String> errors = new ArrayList<>();
+
+	    // Validate first name
+	    if (firstName == null || firstName.trim().length() < 2)
+	        errors.add("First name must contain at least 2 characters");
+
+	    // Validate last name
+	    if (lastName == null || lastName.trim().length() < 2)
+	        errors.add("Last name must contain at least 2 characters");
+
+	    // Validate email format
+	    if (email == null || !email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"))
+	        errors.add("Valid email is required");
+
+	    // Check email uniqueness
+	    if (email != null) {
+	        Optional<Guest> existing =
+	            guests.findByEmailIgnoreCase(email.trim());
+
+	        if (existing.isPresent() &&
+	                (currentGuestId == null ||
+	                 !existing.get().getId().equals(currentGuestId))) {
+
+	            errors.add("Email already registered");
+	        }
+	    }
+
+	    // Validate phone
+	    if (phone != null && !phone.isBlank() &&
+	            !phone.matches("[+0-9 ()-]{7,25}"))
+	        errors.add("Invalid phone");
+
+	    // Validate country
+	    if (country == null || country.isBlank())
+	        errors.add("Country is required");
+
+	    // Throw combined validation errors
+	    if (!errors.isEmpty())
+	        throw new IllegalArgumentException(
+	            String.join("; ", errors)
+	        );
 	}
 
-	public Guest updateGuest(Long id, String firstName, String lastName, String email, String phone, String country,
-			String documentNumber, boolean vip, String actor, boolean sendNotice) {
-		Guest g = getGuest(id);
-		List<String> e = new ArrayList<>();
-		if (firstName == null || firstName.trim().length() < 2)
-			e.add("First name must contain at least 2 characters");
-		if (lastName == null || lastName.trim().length() < 2)
-			e.add("Last name must contain at least 2 characters");
-		if (email == null || !email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"))
-			e.add("Valid email is required");
-		Optional<Guest> old = email == null ? Optional.empty() : guests.findByEmailIgnoreCase(email.trim());
-		if (old.isPresent() && !old.get().getId().equals(id))
-			e.add("Email already registered");
-		if (phone != null && !phone.isBlank() && !phone.matches("[+0-9 ()-]{7,25}"))
-			e.add("Invalid phone");
-		if (country == null || country.isBlank())
-			e.add("Country is required");
-		if (!e.isEmpty())
-			throw new IllegalArgumentException(String.join("; ", e));
-		String changes = g.getEmail() + "->" + email;
-		g.setFirstName(firstName.trim());
-		g.setLastName(lastName.trim());
-		g.setEmail(email.trim().toLowerCase());
-		g.setPhone(clean(phone));
-		g.setCountry(country.trim());
-		g.setDocumentNumber(clean(documentNumber));
-		g.setVip(vip);
-		guests.save(g);
-		events.save(new HotelEvent("GUEST", id, "UPDATED", actor, changes, LocalDateTime.now()));
-		if (sendNotice)
-			outbox.add("TO=" + g.getEmail() + "|SUBJECT=Profile updated|BODY=Your guest profile was updated");
-		return g;
+	public Guest updateGuest(
+	        Long id,
+	        GuestData data,
+	        String actor,
+	        boolean sendNotice) {
 
+	    // Retrieve existing guest
+	    Guest g = getGuest(id);
+
+	    // Extract guest information from DTO
+	    String firstName = data.getFirstName();
+	    String lastName = data.getLastName();
+	    String email = data.getEmail();
+	    String phone = data.getPhone();
+	    String country = data.getCountry();
+	    String documentNumber = data.getDocumentNumber();
+	    boolean vip = data.isVip();
+
+	    // Validate guest information
+	    validateGuestInput(
+	        firstName,
+	        lastName,
+	        email,
+	        phone,
+	        country,
+	        id
+	    );
+
+	    // Record email change
+	    String changes = g.getEmail() + "->" + email;
+
+	    // Update guest information
+	    g.setFirstName(firstName.trim());
+	    g.setLastName(lastName.trim());
+	    g.setEmail(email.trim().toLowerCase());
+	    g.setPhone(clean(phone));
+	    g.setCountry(country.trim());
+	    g.setDocumentNumber(clean(documentNumber));
+	    g.setVip(vip);
+
+	    // Save changes
+	    guests.save(g);
+
+	    // Record audit event
+	    events.save(new HotelEvent(
+	        "GUEST",
+	        id,
+	        "UPDATED",
+	        actor,
+	        changes,
+	        LocalDateTime.now()
+	    ));
+
+	    // Queue profile update notification
+	    if (sendNotice) {
+	        outbox.add(
+	            "TO=" + g.getEmail()
+	            + "|SUBJECT=Profile updated"
+	            + "|BODY=Your guest profile was updated"
+	        );
+	    }
+
+	    return g;
 	}
 
 	public String managementReport(LocalDate from, LocalDate to, boolean includeCancelled, boolean details,

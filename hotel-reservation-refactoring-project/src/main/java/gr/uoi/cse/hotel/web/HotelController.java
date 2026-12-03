@@ -4,6 +4,8 @@ import gr.uoi.cse.hotel.model.*;
 import gr.uoi.cse.hotel.service.HotelManager;
 import gr.uoi.cse.hotel.dto.CreateReservationRequest;
 import gr.uoi.cse.hotel.dto.UpdateReservationRequest;
+import gr.uoi.cse.hotel.dto.GuestData;
+import gr.uoi.cse.hotel.dto.PricingRequest;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.*;
 import org.springframework.stereotype.Controller;
@@ -18,7 +20,6 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Map;
 import gr.uoi.cse.hotel.dto.CancellationRequest;
-
 
 @Controller
 public class HotelController {
@@ -247,26 +248,36 @@ public class HotelController {
 	}
 
 	@GetMapping("/quote")
-	public String quote(@RequestParam(required = false) Long roomId,
-			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkIn,
-			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut,
-			@RequestParam(defaultValue = "1") int adults, @RequestParam(defaultValue = "0") int children,
-			@RequestParam(defaultValue = "false") boolean breakfast,
-			@RequestParam(defaultValue = "false") boolean parking,
-			@RequestParam(defaultValue = "false") boolean transfer, @RequestParam(required = false) String promoCode,
-			@RequestParam(defaultValue = "false") boolean vip, Model m) {
-		m.addAttribute("rooms", manager.activeRooms());
-		if (roomId != null)
-			try {
-				m.addAttribute("quote", manager.quoteReservation(roomId, checkIn, checkOut, adults, children, breakfast,
-						parking, transfer, promoCode, vip));
+	public String quote(
+	        @ModelAttribute PricingRequest request,
+	        BindingResult bindingResult,
+	        Model m) {
 
-			} catch (RuntimeException e) {
-				m.addAttribute("error", e.getMessage());
+	    // Check parameter binding errors
+	    if (bindingResult.hasErrors()) {
+	        throw new ResponseStatusException(
+	            HttpStatus.BAD_REQUEST,
+	            "Invalid quote parameters"
+	        );
+	    }
 
-			}
-		return "quote";
+	    // Display available rooms
+	    m.addAttribute("rooms", manager.activeRooms());
 
+	    // Calculate quotation only if room is selected
+	    if (request.getRoomId() != null) {
+	        try {
+	            BigDecimal total =
+	                manager.quoteReservation(request);
+
+	            m.addAttribute("quote", total);
+
+	        } catch (RuntimeException e) {
+	            m.addAttribute("error", e.getMessage());
+	        }
+	    }
+
+	    return "quote";
 	}
 
 	@GetMapping("/guests")
@@ -290,41 +301,76 @@ public class HotelController {
 	}
 
 	@PostMapping("/guests")
-	public String createGuest(@RequestParam String firstName, @RequestParam String lastName, @RequestParam String email,
-			@RequestParam(required = false) String phone, @RequestParam String country,
-			@RequestParam(required = false) String documentNumber, @RequestParam(defaultValue = "false") boolean vip,
-			@RequestParam(defaultValue = "reception") String actor,
-			@RequestParam(defaultValue = "true") boolean sendWelcome, RedirectAttributes f) {
-		try {
-			manager.createGuest(firstName, lastName, email, phone, country, documentNumber, vip, actor, sendWelcome);
-			f.addFlashAttribute("message", "Guest created");
-			return "redirect:/guests";
+	public String createGuest(
+	        @ModelAttribute GuestData data,
+	        BindingResult bindingResult,
+	        @RequestParam Map<String, String> parameters,
+	        @RequestParam(defaultValue = "reception") String actor,
+	        @RequestParam(defaultValue = "true") boolean sendWelcome,
+	        RedirectAttributes f)
+	        throws MissingServletRequestParameterException {
 
-		} catch (RuntimeException e) {
-			f.addFlashAttribute("error", e.getMessage());
-			return "redirect:/guests/new";
+	    // Preserve required request parameters
+	    requireParameter(parameters, "firstName", "String");
+	    requireParameter(parameters, "lastName", "String");
+	    requireParameter(parameters, "email", "String");
+	    requireParameter(parameters, "country", "String");
 
-		}
+	    // Check binding errors
+	    if (bindingResult.hasErrors()) {
+	        throw new ResponseStatusException(
+	            HttpStatus.BAD_REQUEST,
+	            "Invalid guest parameters"
+	        );
+	    }
 
+	    try {
+	        manager.createGuest(data, actor, sendWelcome);
+
+	        f.addFlashAttribute("message", "Guest created");
+	        return "redirect:/guests";
+
+	    } catch (RuntimeException e) {
+	        f.addFlashAttribute("error", e.getMessage());
+	        return "redirect:/guests/new";
+	    }
 	}
 
 	@PostMapping("/guests/{id}")
-	public String updateGuest(@PathVariable Long id, @RequestParam String firstName, @RequestParam String lastName,
-			@RequestParam String email, @RequestParam(required = false) String phone, @RequestParam String country,
-			@RequestParam(required = false) String documentNumber, @RequestParam(defaultValue = "false") boolean vip,
-			@RequestParam(defaultValue = "reception") String actor,
-			@RequestParam(defaultValue = "true") boolean sendNotice, RedirectAttributes f) {
-		try {
-			manager.updateGuest(id, firstName, lastName, email, phone, country, documentNumber, vip, actor, sendNotice);
-			f.addFlashAttribute("message", "Guest updated");
-			return "redirect:/guests";
+	public String updateGuest(
+	        @PathVariable Long id,
+	        @ModelAttribute GuestData data,
+	        BindingResult bindingResult,
+	        @RequestParam Map<String, String> parameters,
+	        @RequestParam(defaultValue = "reception") String actor,
+	        @RequestParam(defaultValue = "true") boolean sendNotice,
+	        RedirectAttributes f)
+	        throws MissingServletRequestParameterException {
 
-		} catch (RuntimeException e) {
-			f.addFlashAttribute("error", e.getMessage());
-			return "redirect:/guests/" + id + "/edit";
+	    // Preserve required request parameters
+	    requireParameter(parameters, "firstName", "String");
+	    requireParameter(parameters, "lastName", "String");
+	    requireParameter(parameters, "email", "String");
+	    requireParameter(parameters, "country", "String");
 
-		}
+	    // Check binding errors
+	    if (bindingResult.hasErrors()) {
+	        throw new ResponseStatusException(
+	            HttpStatus.BAD_REQUEST,
+	            "Invalid guest parameters"
+	        );
+	    }
 
+	    try {
+	        manager.updateGuest(id, data, actor, sendNotice);
+
+	        f.addFlashAttribute("message", "Guest updated");
+	        return "redirect:/guests";
+
+	    } catch (RuntimeException e) {
+	        f.addFlashAttribute("error", e.getMessage());
+	        return "redirect:/guests/" + id + "/edit";
+	    }
 	}
 
 	@PostMapping("/rooms/{id}/clean")
