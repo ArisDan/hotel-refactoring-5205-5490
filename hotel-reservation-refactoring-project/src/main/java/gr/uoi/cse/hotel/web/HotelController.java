@@ -13,9 +13,12 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Map;
+import gr.uoi.cse.hotel.dto.CancellationRequest;
+
 
 @Controller
 public class HotelController {
@@ -158,20 +161,37 @@ public class HotelController {
 	}
 
 	@PostMapping("/reservations/{id}/cancel")
-	public String cancel(@PathVariable Long id, @RequestParam String reason,
-			@RequestParam(defaultValue = "false") boolean waiveFee, @RequestParam(defaultValue = "true") boolean refund,
-			@RequestParam(defaultValue = "reception") String actor,
-			@RequestParam(defaultValue = "true") boolean notifyGuest, RedirectAttributes f) {
-		try {
-			manager.cancelReservation(id, reason, waiveFee, refund, actor, notifyGuest);
-			f.addFlashAttribute("message", "Reservation cancelled");
+	public String cancel(
+	        @PathVariable Long id,
+	        @ModelAttribute CancellationRequest request,
+	        BindingResult bindingResult,
+	        @RequestParam Map<String, String> parameters,
+	        @RequestParam(defaultValue = "reception") String actor,
+	        RedirectAttributes f)
+	        throws MissingServletRequestParameterException {
 
-		} catch (RuntimeException e) {
-			f.addFlashAttribute("error", e.getMessage());
+	    requireParameter(parameters, "reason", "String");
 
-		}
-		return "redirect:/reservations/" + id;
+	    if (bindingResult.hasErrors()) {
+	        throw new ResponseStatusException(
+	            HttpStatus.BAD_REQUEST,
+	            "Invalid cancellation parameters"
+	        );
+	    }
 
+	    try {
+	        manager.cancelReservation(id, request, actor);
+
+	        f.addFlashAttribute(
+	            "message",
+	            "Reservation cancelled"
+	        );
+
+	    } catch (RuntimeException e) {
+	        f.addFlashAttribute("error", e.getMessage());
+	    }
+
+	    return "redirect:/reservations/" + id;
 	}
 
 	@PostMapping("/reservations/{id}/check-in")

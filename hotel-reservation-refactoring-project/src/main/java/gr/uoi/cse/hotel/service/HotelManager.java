@@ -4,6 +4,7 @@ import gr.uoi.cse.hotel.model.*;
 import gr.uoi.cse.hotel.repository.*;
 import gr.uoi.cse.hotel.dto.CreateReservationRequest;
 import gr.uoi.cse.hotel.dto.UpdateReservationRequest;
+import gr.uoi.cse.hotel.dto.CancellationRequest;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -649,53 +650,169 @@ public class HotelManager {
 	            String.join("; ", errors));
 	}
 
-	public Reservation cancelReservation(Long id, String reason, boolean waiveFee, boolean refund, String actor,
-			boolean notifyGuest) {
+	public Reservation cancelReservation(
+	        Long id,
+	        CancellationRequest request,
+	        String actor) {
 
-		Reservation r = getReservation(id);
-		if (r.getStatus() == ReservationStatus.CHECKED_IN || r.getStatus() == ReservationStatus.CHECKED_OUT)
-			throw new IllegalStateException("Checked-in or completed stay cannot be cancelled");
-		if (r.getStatus() == ReservationStatus.CANCELLED)
-			throw new IllegalStateException("Reservation is already cancelled");
-		if (reason == null || reason.trim().length() < 5)
-			throw new IllegalArgumentException("Cancellation reason must have at least 5 characters");
+	    Reservation r = getReservation(id);
 
-		BigDecimal fee = BigDecimal.ZERO;
-		long days = Duration.between(LocalDate.now().atStartOfDay(), r.getCheckInDate().atStartOfDay()).toDays();
-		if (!waiveFee) {
-			if (days < 1)
-				fee = r.getTotalAmount();
-			else if (days < 3)
-				fee = r.getTotalAmount().multiply(new BigDecimal("0.50"));
-			else if (days < 7)
-				fee = r.getRoomAmount().divide(
-						new BigDecimal(
-								Math.max(1,
-										Duration.between(r.getCheckInDate().atStartOfDay(),
-												r.getCheckOutDate().atStartOfDay()).toDays())),
-						2, RoundingMode.HALF_UP);
+	    validateCancellation(
+	        r,
+	        request.getReason()
+	    );
 
-		}
+	    BigDecimal fee = calculateCancellationFee(
+	        r,
+	        request.isWaiveFee()
+	    );
 
-		BigDecimal refundAmount = r.getPaidAmount().subtract(fee).max(BigDecimal.ZERO);
-		if (refund && refundAmount.compareTo(BigDecimal.ZERO) > 0) {
-			payments.save(new Payment(r, refundAmount.negate(), "REFUND", "CANCEL-" + r.getCode(), LocalDateTime.now(),
-					true));
-			r.setPaidAmount(r.getPaidAmount().subtract(refundAmount));
-			r.setPaymentStatus(PaymentStatus.REFUNDED);
+	    BigDecimal refundAmount = processCancellationRefund(
+	        r,
+	        fee,
+	        request.isRefund()
+	    );
 
-		}
+	    r.setStatus(ReservationStatus.CANCELLED);
+	    r.setUpdatedAt(LocalDateTime.now());
 
-		r.setStatus(ReservationStatus.CANCELLED);
-		r.setUpdatedAt(LocalDateTime.now());
-		reservations.save(r);
-		events.save(new HotelEvent("RESERVATION", id, "CANCELLED", actor,
-				"reason=" + reason.trim() + ", fee=" + fee + ", refund=" + refundAmount, LocalDateTime.now()));
-		if (notifyGuest)
-			outbox.add("TO=" + r.getGuest().getEmail() + "|SUBJECT=Reservation cancelled|BODY=Cancellation fee EUR "
-					+ fee + ", refund EUR " + refundAmount);
-		return r;
+	    reservations.save(r);
 
+	    recordCancellationEvent(
+	        id,
+	        request.getReason(),
+	        fee,
+	        refundAmount,
+	        actor
+	    );
+
+	    queueCancellationNotification(
+	        r,
+	        fee,
+	        refundAmount,
+	        request.isNotifyGuest()
+	    );
+
+	    return r;
+	}
+	
+	private void validateCancellation(
+	        Reservation reservation,
+	        String reason) {
+
+	    if (reservation.getStatus() == ReservationStatus.CHECKED_IN ||
+	             reservation.getStatus() == ReservationStatus.CHECKED_OUT)
+	        throw new IllegalStateException(
+	            "Checked-in or completed stay cannot be cancelled");
+
+	    if (reservation.getStatus() == ReservationStatus.CANCELLED)
+	        throw new IllegalStateException(
+	            "Reservation is already cancelled");
+
+	    if (reason == null ||  reason.trim().length() < 5)
+	        throw new IllegalArgumentException(
+	            "Cancellation reason must have at least 5 characters");
+	}
+	
+	private BigDecimal calculateCancellationFee(
+	        Reservation reservation,
+	        boolean waiveFee) {
+
+	    BigDecimal fee = BigDecimal.ZERO;
+
+	    long days = Duration.between(
+	        LocalDate.now().atStartOfDay(),
+	        reservation.getCheckInDate().atStartOfDay()
+	    ).toDays();
+
+	    if (!waiveFee) {
+
+	        if (days < 1)
+	            fee = reservation.getTotalAmount();
+
+	        else if (days < 3)
+	            fee = reservation.getTotalAmount()
+	                .multiply(new BigDecimal("0.50"));
+
+	        else if (days < 7)
+	            fee = reservation.getRoomAmount().divide(
+	                new BigDecimal(
+	                    Math.max(1, Duration.between(
+	                        reservation.getCheckInDate().atStartOfDay(),
+	                        reservation.getCheckOutDate().atStartOfDay()
+	                    ).toDays())
+	                ),
+	                2,
+	                RoundingMode.HALF_UP
+	            );
+	    }
+
+	    return fee;
+	}
+	
+	private BigDecimal processCancellationRefund(
+	        Reservation reservation,
+	        BigDecimal fee,
+	        boolean refund) {
+
+	    BigDecimal refundAmount = reservation.getPaidAmount()
+	        .subtract(fee)
+	        .max(BigDecimal.ZERO);
+
+	    if (refund && refundAmount.compareTo(BigDecimal.ZERO) > 0) {
+
+	        payments.save(new Payment(
+	            reservation,
+	            refundAmount.negate(),
+	            "REFUND",
+	            "CANCEL-" + reservation.getCode(),
+	            LocalDateTime.now(),
+	            true
+	        ));
+
+	        reservation.setPaidAmount(
+	            reservation.getPaidAmount().subtract(refundAmount)
+	        );
+
+	        reservation.setPaymentStatus(PaymentStatus.REFUNDED);
+	    }
+
+	    return refundAmount;
+	}
+	
+	private void queueCancellationNotification(
+	        Reservation reservation,
+	        BigDecimal fee,
+	        BigDecimal refundAmount,
+	        boolean notifyGuest) {
+
+	    if (notifyGuest) {
+	        outbox.add(
+	            "TO=" + reservation.getGuest().getEmail()
+	            + "|SUBJECT=Reservation cancelled"
+	            + "|BODY=Cancellation fee EUR " + fee
+	            + ", refund EUR " + refundAmount
+	        );
+	    }
+	}
+	
+	private void recordCancellationEvent(
+	        Long id,
+	        String reason,
+	        BigDecimal fee,
+	        BigDecimal refundAmount,
+	        String actor) {
+
+	    events.save(new HotelEvent(
+	        "RESERVATION",
+	        id,
+	        "CANCELLED",
+	        actor,
+	        "reason=" + reason.trim()
+	            + ", fee=" + fee
+	            + ", refund=" + refundAmount,
+	        LocalDateTime.now()
+	    ));
 	}
 
 	public Reservation checkIn(Long id, int actualAdults, int actualChildren, String documentNumber,

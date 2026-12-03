@@ -4,6 +4,7 @@ import gr.uoi.cse.hotel.model.*;
 import gr.uoi.cse.hotel.repository.*;
 import gr.uoi.cse.hotel.dto.CreateReservationRequest;
 import gr.uoi.cse.hotel.dto.UpdateReservationRequest;
+import gr.uoi.cse.hotel.dto.CancellationRequest;
 import org.junit.jupiter.api.*;
 import org.mockito.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -169,20 +170,52 @@ class HotelManagerTest {
 
 	@Test
 	void cannotCancelCheckedInStay() {
-		Reservation r = reservation(ReservationStatus.CHECKED_IN, new BigDecimal("200"));
-		when(reservations.findById(5L)).thenReturn(Optional.of(r));
-		assertThrows(IllegalStateException.class,
-				() -> manager.cancelReservation(5L, "changed plans", false, true, "test", false));
 
+	    Reservation r = reservation(
+	        ReservationStatus.CHECKED_IN,
+	        new BigDecimal("200")
+	    );
+
+	    when(reservations.findById(5L))
+	        .thenReturn(Optional.of(r));
+
+	    CancellationRequest request =
+	        new CancellationRequest();
+
+	    request.setReason("changed plans");
+	    request.setWaiveFee(false);
+	    request.setRefund(true);
+	    request.setNotifyGuest(false);
+
+	    assertThrows(
+	        IllegalStateException.class,
+	        () -> manager.cancelReservation(5L, request, "test")
+	    );
 	}
 
 	@Test
 	void cancellationRequiresMeaningfulReason() {
-		Reservation r = reservation(ReservationStatus.CONFIRMED, new BigDecimal("200"));
-		when(reservations.findById(5L)).thenReturn(Optional.of(r));
-		assertThrows(IllegalArgumentException.class,
-				() -> manager.cancelReservation(5L, "no", false, true, "test", false));
 
+	    Reservation r = reservation(
+	        ReservationStatus.CONFIRMED,
+	        new BigDecimal("200")
+	    );
+
+	    when(reservations.findById(5L))
+	        .thenReturn(Optional.of(r));
+
+	    CancellationRequest request =
+	        new CancellationRequest();
+
+	    request.setReason("no");
+	    request.setWaiveFee(false);
+	    request.setRefund(true);
+	    request.setNotifyGuest(false);
+
+	    assertThrows(
+	        IllegalArgumentException.class,
+	        () -> manager.cancelReservation(5L, request, "test")
+	    );
 	}
 
 	@Test
@@ -568,6 +601,124 @@ class HotelManagerTest {
 	        + "|SUBJECT=Reservation updated"
 	        + "|BODY=" + expectedChanges;
 	
+	    assertEquals(
+	        List.of(expectedMessage),
+	        manager.outbox()
+	    );
+	}
+	
+	@Test
+	void cancelReservationFullProcessTest() {
+
+	    Reservation r = reservation(
+	        ReservationStatus.CONFIRMED,
+	        new BigDecimal("200.00")
+	    );
+
+	    r.setPaidAmount(new BigDecimal("180.00"));
+	    r.setPaymentStatus(PaymentStatus.PARTIALLY_PAID);
+
+	    r.setCheckInDate(LocalDate.now().plusDays(2));
+	    r.setCheckOutDate(LocalDate.now().plusDays(4));
+
+	    when(reservations.findById(5L))
+	        .thenReturn(Optional.of(r));
+
+	    CancellationRequest request =
+	        new CancellationRequest();
+
+	    request.setReason("changed plans");
+	    request.setWaiveFee(false);
+	    request.setRefund(true);
+	    request.setNotifyGuest(true);
+
+	    Reservation result =
+	        manager.cancelReservation(5L, request, "test");
+
+	    BigDecimal expectedFee =
+	        new BigDecimal("200.00")
+	            .multiply(new BigDecimal("0.50"));
+
+	    BigDecimal expectedRefund =
+	        new BigDecimal("180.00").subtract(expectedFee);
+
+	    assertSame(r, result);
+
+	    assertEquals(
+	        ReservationStatus.CANCELLED,
+	        result.getStatus()
+	    );
+
+	    assertEquals(
+	        PaymentStatus.REFUNDED,
+	        result.getPaymentStatus()
+	    );
+
+	    assertEquals(
+	        0,
+	        expectedFee.compareTo(result.getPaidAmount())
+	    );
+
+	    assertEquals(
+	        new BigDecimal("200.00"),
+	        result.getTotalAmount()
+	    );
+
+	    assertNotNull(result.getUpdatedAt());
+
+	    ArgumentCaptor<Payment> paymentCaptor =
+	        ArgumentCaptor.forClass(Payment.class);
+
+	    verify(payments).save(paymentCaptor.capture());
+
+	    Payment payment = paymentCaptor.getValue();
+
+	    assertSame(r, payment.getReservation());
+
+	    assertEquals(
+	        0,
+	        expectedRefund.negate()
+	            .compareTo(payment.getAmount())
+	    );
+
+	    assertEquals("REFUND", payment.getMethod());
+
+	    assertEquals(
+	        "CANCEL-" + r.getCode(),
+	        payment.getReference()
+	    );
+
+	    assertTrue(payment.isRefund());
+	    assertNotNull(payment.getPaidAt());
+
+	    verify(reservations).save(same(r));
+
+	    ArgumentCaptor<HotelEvent> eventCaptor =
+	        ArgumentCaptor.forClass(HotelEvent.class);
+
+	    verify(events).save(eventCaptor.capture());
+
+	    HotelEvent event = eventCaptor.getValue();
+
+	    assertEquals("RESERVATION", event.getEntityType());
+	    assertEquals(5L, event.getEntityId());
+	    assertEquals("CANCELLED", event.getAction());
+	    assertEquals("test", event.getActor());
+
+	    String expectedDetails =
+	        "reason=changed plans"
+	        + ", fee=" + expectedFee
+	        + ", refund=" + expectedRefund;
+
+	    assertEquals(expectedDetails, event.getDetails());
+	    assertNotNull(event.getOccurredAt());
+
+	    String expectedMessage =
+	        "TO=maria@example.com"
+	        + "|SUBJECT=Reservation cancelled"
+	        + "|BODY=Cancellation fee EUR " + expectedFee
+	        + ", refund EUR " + expectedRefund;
+
 	    assertEquals(
 	        List.of(expectedMessage),
 	        manager.outbox()
