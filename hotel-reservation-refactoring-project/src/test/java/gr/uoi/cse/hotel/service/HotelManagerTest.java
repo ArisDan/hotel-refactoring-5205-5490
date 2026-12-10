@@ -7,16 +7,18 @@ import gr.uoi.cse.hotel.dto.UpdateReservationRequest;
 import gr.uoi.cse.hotel.dto.CancellationRequest;
 import gr.uoi.cse.hotel.dto.GuestData;
 import gr.uoi.cse.hotel.dto.PricingRequest;
+import gr.uoi.cse.hotel.dto.CheckInRequest;
+import gr.uoi.cse.hotel.dto.CheckOutRequest;
 import org.junit.jupiter.api.*;
 import org.mockito.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 import java.time.LocalDateTime;
-
 
 class HotelManagerTest {
 
@@ -292,20 +294,276 @@ class HotelManagerTest {
 	        () -> manager.cancelReservation(5L, request, "test")
 	    );
 	}
+	
+	@Test
+	void checkInFullProcessTest() {
+
+	    // 1. Prepare confirmed reservation
+	    Reservation r = reservation(
+	        ReservationStatus.CONFIRMED,
+	        new BigDecimal("200.00")
+	    );
+
+	    r.setCheckInDate(LocalDate.now());
+	    r.setCheckOutDate(LocalDate.now().plusDays(2));
+
+	    when(reservations.findById(5L))
+	        .thenReturn(Optional.of(r));
+
+	    // 2. Prepare CheckInRequest
+	    CheckInRequest request = new CheckInRequest();
+
+	    request.setActualAdults(1);
+	    request.setActualChildren(1);
+	    request.setDocumentNumber(" ZZ12345 ");
+	    request.setRoomInspected(true);
+	    request.setNotes(" early arrival ");
+	    request.setSendWelcome(true);
+
+	    // 3. Execute check-in
+	    Reservation result =
+	        manager.checkIn(5L, request, "test");
+
+	    // 4. Verify reservation
+	    assertSame(r, result);
+
+	    assertEquals(
+	        ReservationStatus.CHECKED_IN,
+	        result.getStatus()
+	    );
+
+	    assertEquals(1, result.getAdults());
+	    assertEquals(1, result.getChildren());
+
+	    assertNotNull(result.getActualCheckIn());
+	    assertNotNull(result.getUpdatedAt());
+
+	    // 5. Verify guest information
+	    assertEquals(
+	        "ZZ12345",
+	        guest.getDocumentNumber()
+	    );
+
+	    // 6. Verify room condition
+	    assertFalse(room.isClean());
+
+	    // 7. Verify persistence
+	    verify(reservations).save(same(r));
+	    verify(guests).save(same(guest));
+	    verify(rooms).save(same(room));
+
+	    // No payment is created during check-in
+	    verifyNoInteractions(payments);
+
+	    // 8. Verify audit event
+	    ArgumentCaptor<HotelEvent> eventCaptor =
+	        ArgumentCaptor.forClass(HotelEvent.class);
+
+	    verify(events).save(eventCaptor.capture());
+
+	    HotelEvent event = eventCaptor.getValue();
+
+	    assertEquals("RESERVATION", event.getEntityType());
+	    assertEquals(5L, event.getEntityId());
+	    assertEquals("CHECKED_IN", event.getAction());
+	    assertEquals("test", event.getActor());
+
+	    assertEquals(
+	        "guests=2, notes=early arrival",
+	        event.getDetails()
+	    );
+
+	    assertNotNull(event.getOccurredAt());
+
+	    // 9. Verify welcome notification
+	    assertEquals(
+	        List.of(
+	            "TO=maria@example.com"
+	            + "|SUBJECT=Welcome"
+	            + "|BODY=Welcome to our hotel. Room 102"
+	        ),
+	        manager.outbox()
+	    );
+	}
+	
+	@Test
+	void checkOutFullProcessTest() {
+
+	    // 1. Prepare checked-in reservation
+	    Reservation r = reservation(
+	        ReservationStatus.CHECKED_IN,
+	        new BigDecimal("200.00")
+	    );
+
+	    r.setPaidAmount(new BigDecimal("150.00"));
+	    r.setPaymentStatus(PaymentStatus.PARTIALLY_PAID);
+
+	    when(reservations.findById(5L))
+	        .thenReturn(Optional.of(r));
+
+	    // 2. Prepare CheckOutRequest
+	    CheckOutRequest request = new CheckOutRequest();
+
+	    request.setMinibar(new BigDecimal("10.00"));
+	    request.setDamages(new BigDecimal("5.00"));
+	    request.setLateFee(new BigDecimal("5.00"));
+	    request.setPaymentMethod("CARD");
+	    request.setPaymentReference("OUT-FULL");
+	    request.setEmailInvoice(true);
+
+	    // 3. Execute check-out
+	    Reservation result =
+	        manager.checkOut(5L, request, "test");
+
+	    // 4. Verify reservation
+	    assertSame(r, result);
+
+	    assertEquals(
+	        ReservationStatus.CHECKED_OUT,
+	        result.getStatus()
+	    );
+
+	    assertEquals(
+	        new BigDecimal("220.00"),
+	        result.getTotalAmount()
+	    );
+
+	    assertEquals(
+	        new BigDecimal("220.00"),
+	        result.getPaidAmount()
+	    );
+
+	    assertEquals(
+	        PaymentStatus.PAID,
+	        result.getPaymentStatus()
+	    );
+
+	    assertNotNull(result.getActualCheckOut());
+	    assertNotNull(result.getUpdatedAt());
+
+	    // 5. Verify room and loyalty information
+	    assertFalse(room.isClean());
+
+	    assertEquals(1, guest.getStays());
+	    assertEquals(22, guest.getLoyaltyPoints());
+
+	    // 6. Verify final payment
+	    ArgumentCaptor<Payment> paymentCaptor =
+	        ArgumentCaptor.forClass(Payment.class);
+
+	    verify(payments).save(paymentCaptor.capture());
+
+	    Payment payment = paymentCaptor.getValue();
+
+	    assertSame(r, payment.getReservation());
+
+	    assertEquals(
+	        new BigDecimal("70.00"),
+	        payment.getAmount()
+	    );
+
+	    assertEquals("CARD", payment.getMethod());
+	    assertEquals("OUT-FULL", payment.getReference());
+	    assertFalse(payment.isRefund());
+	    assertNotNull(payment.getPaidAt());
+
+	    // 7. Verify persistence
+	    // Once during payment, once during check-out
+	    verify(reservations, times(2)).save(same(r));
+
+	    verify(rooms).save(same(room));
+	    verify(guests).save(same(guest));
+
+	    // 8. Verify audit events
+	    ArgumentCaptor<HotelEvent> eventCaptor =
+	        ArgumentCaptor.forClass(HotelEvent.class);
+
+	    verify(events, times(2))
+	        .save(eventCaptor.capture());
+
+	    List<HotelEvent> savedEvents =
+	        eventCaptor.getAllValues();
+
+	    HotelEvent paymentEvent = savedEvents.get(0);
+	    HotelEvent checkoutEvent = savedEvents.get(1);
+
+	    assertEquals("PAYMENT", paymentEvent.getEntityType());
+	    assertEquals("RECEIVED", paymentEvent.getAction());
+	    assertEquals("test", paymentEvent.getActor());
+
+	    assertEquals(
+	        "reservation=RSV-X, amount=70.00",
+	        paymentEvent.getDetails()
+	    );
+
+	    assertEquals(
+	        "RESERVATION",
+	        checkoutEvent.getEntityType()
+	    );
+
+	    assertEquals(5L, checkoutEvent.getEntityId());
+	    assertEquals("CHECKED_OUT", checkoutEvent.getAction());
+	    assertEquals("test", checkoutEvent.getActor());
+
+	    assertEquals(
+	        "extra charges=20.00, total=220.00",
+	        checkoutEvent.getDetails()
+	    );
+
+	    assertNotNull(paymentEvent.getOccurredAt());
+	    assertNotNull(checkoutEvent.getOccurredAt());
+
+	    // 9. Verify invoice notification
+	    assertEquals(
+	        List.of(
+	            "TO=maria@example.com"
+	            + "|SUBJECT=Invoice RSV-X"
+	            + "|BODY=Total EUR 220.00"
+	            + ", paid EUR 220.00"
+	        ),
+	        manager.outbox()
+	    );
+	}
 
 	@Test
 	void checkoutAddsChargesAndLoyaltyPoints() {
-		Reservation r = reservation(ReservationStatus.CHECKED_IN, new BigDecimal("200"));
-		r.setPaidAmount(new BigDecimal("200"));
-		r.setPaymentStatus(PaymentStatus.PAID);
-		when(reservations.findById(5L)).thenReturn(Optional.of(r));
-		manager.checkOut(5L, new BigDecimal("10"), BigDecimal.ZERO, new BigDecimal("5"), "CARD", "OUT-1", "test",
-				false);
-		assertEquals(new BigDecimal("215"), r.getTotalAmount());
-		assertEquals(ReservationStatus.CHECKED_OUT, r.getStatus());
-		assertEquals(1, guest.getStays());
-		assertEquals(21, guest.getLoyaltyPoints());
 
+	    Reservation r = reservation(
+	        ReservationStatus.CHECKED_IN,
+	        new BigDecimal("200")
+	    );
+
+	    r.setPaidAmount(new BigDecimal("200"));
+	    r.setPaymentStatus(PaymentStatus.PAID);
+
+	    when(reservations.findById(5L))
+	        .thenReturn(Optional.of(r));
+
+	    // Create CheckOutRequest DTO
+	    CheckOutRequest request = new CheckOutRequest();
+
+	    request.setMinibar(new BigDecimal("10"));
+	    request.setDamages(BigDecimal.ZERO);
+	    request.setLateFee(new BigDecimal("5"));
+	    request.setPaymentMethod("CARD");
+	    request.setPaymentReference("OUT-1");
+	    request.setEmailInvoice(false);
+
+	    manager.checkOut(5L, request, "test");
+
+	    // Preserve original assertions
+	    assertEquals(
+	        new BigDecimal("215"),
+	        r.getTotalAmount()
+	    );
+
+	    assertEquals(
+	        ReservationStatus.CHECKED_OUT,
+	        r.getStatus()
+	    );
+
+	    assertEquals(1, guest.getStays());
+	    assertEquals(21, guest.getLoyaltyPoints());
 	}
 
 	@Test
