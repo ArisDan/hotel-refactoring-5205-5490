@@ -26,7 +26,14 @@ public class RoomService {
     		throw new IllegalArgumentException("Room inspection is required");
     	r.setClean(true);
     	rooms.save(r);
-    	audit.record(new HotelEvent("ROOM", id, "CLEANED", employee, "room=" + r.getNumber(), LocalDateTime.now()));
+    	audit.recordEvent(
+    		    "ROOM",
+    		    id,
+    		    "CLEANED",
+    		    employee,
+    		    "room=" + r.getNumber(),
+    		    LocalDateTime.now()
+    		);
 
     }
 

@@ -2,10 +2,12 @@ package gr.uoi.cse.hotel.service;
 
 import gr.uoi.cse.hotel.model.HotelEvent;
 import gr.uoi.cse.hotel.repository.EventRepository;
+
+import java.time.LocalDateTime;
 import java.util.List;
 
-/** Records and retrieves audit events; event content is kept by each use case. */
 public class AuditService {
+
     private final EventRepository events;
 
     public AuditService(EventRepository events) {
@@ -14,6 +16,24 @@ public class AuditService {
 
     public void record(HotelEvent event) {
         events.save(event);
+    }
+
+    public void recordEvent(
+            String entityType,
+            Long entityId,
+            String action,
+            String actor,
+            String details,
+            LocalDateTime occurredAt) {
+
+        record(new HotelEvent(
+            entityType,
+            entityId,
+            action,
+            actor,
+            details,
+            occurredAt
+        ));
     }
 
     public List<HotelEvent> events() {

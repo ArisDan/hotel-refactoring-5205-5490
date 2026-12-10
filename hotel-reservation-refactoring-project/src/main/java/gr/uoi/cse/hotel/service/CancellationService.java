@@ -134,14 +134,14 @@ public class CancellationService {
             BigDecimal refundAmount,
             boolean notifyGuest) {
 
-        if (notifyGuest) {
-            notifications.queueRaw(
-                "TO=" + reservation.getGuest().getEmail()
-                + "|SUBJECT=Reservation cancelled"
-                + "|BODY=Cancellation fee EUR " + fee
-                + ", refund EUR " + refundAmount
-            );
-        }
+    	if (notifyGuest) {
+    	    notifications.queueMessage(
+    	        reservation.getGuest().getEmail(),
+    	        "Reservation cancelled",
+    	        "Cancellation fee EUR " + fee
+    	            + ", refund EUR " + refundAmount
+    	    );
+    	}
     }
 
     private void recordCancellationEvent(
@@ -151,16 +151,16 @@ public class CancellationService {
             BigDecimal refundAmount,
             String actor) {
 
-        audit.record(new HotelEvent(
-            "RESERVATION",
-            id,
-            "CANCELLED",
-            actor,
-            "reason=" + reason.trim()
-                + ", fee=" + fee
-                + ", refund=" + refundAmount,
-            LocalDateTime.now()
-        ));
+    	audit.recordEvent(
+    		    "RESERVATION",
+    		    id,
+    		    "CANCELLED",
+    		    actor,
+    		    "reason=" + reason.trim()
+    		        + ", fee=" + fee
+    		        + ", refund=" + refundAmount,
+    		    LocalDateTime.now()
+    		);
     }
 
 }

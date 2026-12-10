@@ -144,15 +144,15 @@ public class ReservationService {
             String actor,
             LocalDateTime now) {
 
-        audit.record(new HotelEvent(
-            "RESERVATION",
-            reservation.getId(),
-            "CREATED",
-            actor,
-            "room=" + reservation.getRoom().getNumber()
-                + ", total=" + reservation.getTotalAmount(),
-            now
-        ));
+    	audit.recordEvent(
+    		    "RESERVATION",
+    		    reservation.getId(),
+    		    "CREATED",
+    		    actor,
+    		    "room=" + reservation.getRoom().getNumber()
+    		        + ", total=" + reservation.getTotalAmount(),
+    		    now
+    		);
     }
 
     private void queueConfirmation(
@@ -160,13 +160,13 @@ public class ReservationService {
             boolean sendConfirmation) {
 
         if (sendConfirmation) {
-            notifications.queueRaw(
-                "TO=" + reservation.getGuest().getEmail()
-                + "|SUBJECT=Reservation " + reservation.getCode()
-                + "|BODY=Stay " + reservation.getCheckInDate()
-                + " to " + reservation.getCheckOutDate()
-                + ", total EUR " + reservation.getTotalAmount()
-            );
+        	notifications.queueMessage(
+        		    reservation.getGuest().getEmail(),
+        		    "Reservation " + reservation.getCode(),
+        		    "Stay " + reservation.getCheckInDate()
+        		        + " to " + reservation.getCheckOutDate()
+        		        + ", total EUR " + reservation.getTotalAmount()
+        		);
         }
     }
 
@@ -254,20 +254,22 @@ public class ReservationService {
         r.setUpdatedAt(LocalDateTime.now());
         reservations.save(r);
 
-        audit.record(new HotelEvent(
-            "RESERVATION",
-            id,
-            "UPDATED",
-            actor,
-            changes,
-            LocalDateTime.now()
-        ));
+        audit.recordEvent(
+        	    "RESERVATION",
+        	    id,
+        	    "UPDATED",
+        	    actor,
+        	    changes,
+        	    LocalDateTime.now()
+        	);
 
-        if (request.isNotifyGuest())
-            notifications.queueRaw(
-                "TO=" + r.getGuest().getEmail()
-                + "|SUBJECT=Reservation updated|BODY=" + changes
+        if (request.isNotifyGuest()) {
+            notifications.queueMessage(
+                r.getGuest().getEmail(),
+                "Reservation updated",
+                changes
             );
+        }
 
         return r;
     }

@@ -63,21 +63,21 @@ public class GuestService {
         g = guests.save(g);
 
         // Record audit event
-        audit.record(new HotelEvent(
-            "GUEST",
-            g.getId(),
-            "CREATED",
-            actor,
-            "email=" + g.getEmail() + ", vip=" + vip,
-            LocalDateTime.now()
-        ));
+        audit.recordEvent(
+        	    "GUEST",
+        	    g.getId(),
+        	    "CREATED",
+        	    actor,
+        	    "email=" + g.getEmail() + ", vip=" + vip,
+        	    LocalDateTime.now()
+        	);
 
         // Queue welcome notification
         if (sendWelcome) {
-            notifications.queueRaw(
-                "TO=" + g.getEmail()
-                + "|SUBJECT=Welcome"
-                + "|BODY=Welcome " + g.getFirstName()
+            notifications.queueMessage(
+                g.getEmail(),
+                "Welcome",
+                "Welcome " + g.getFirstName()
             );
         }
 
@@ -179,21 +179,21 @@ public class GuestService {
         guests.save(g);
 
         // Record audit event
-        audit.record(new HotelEvent(
-            "GUEST",
-            id,
-            "UPDATED",
-            actor,
-            changes,
-            LocalDateTime.now()
-        ));
+        audit.recordEvent(
+        	    "GUEST",
+        	    id,
+        	    "UPDATED",
+        	    actor,
+        	    changes,
+        	    LocalDateTime.now()
+        	);
 
         // Queue profile update notification
         if (sendNotice) {
-            notifications.queueRaw(
-                "TO=" + g.getEmail()
-                + "|SUBJECT=Profile updated"
-                + "|BODY=Your guest profile was updated"
+            notifications.queueMessage(
+                g.getEmail(),
+                "Profile updated",
+                "Your guest profile was updated"
             );
         }
 

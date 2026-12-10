@@ -31,9 +31,14 @@ public class PaymentService {
     		boolean sendReceipt) {
     	Reservation r = queries.getReservation(id);
     	Payment p = recordPaymentInternal(r, amount, method, reference, actor);
-    	if (sendReceipt)
-    		notifications.queueRaw("TO=" + r.getGuest().getEmail() + "|SUBJECT=Payment receipt|BODY=Received EUR " + amount
-    				+ " for " + r.getCode());
+    	if (sendReceipt) {
+    	    notifications.queueMessage(
+    	        r.getGuest().getEmail(),
+    	        "Payment receipt",
+    	        "Received EUR " + amount
+    	            + " for " + r.getCode()
+    	    );
+    	}
     	return p;
 
     }
@@ -53,8 +58,14 @@ public class PaymentService {
     	if (r.getStatus() == ReservationStatus.PENDING)
     		r.setStatus(ReservationStatus.CONFIRMED);
     	reservations.save(r);
-    	audit.record(new HotelEvent("PAYMENT", p.getId(), "RECEIVED", actor,
-    			"reservation=" + r.getCode() + ", amount=" + amount, LocalDateTime.now()));
+    	audit.recordEvent(
+    		    "PAYMENT",
+    		    p.getId(),
+    		    "RECEIVED",
+    		    actor,
+    		    "reservation=" + r.getCode() + ", amount=" + amount,
+    		    LocalDateTime.now()
+    		);
     	return p;
 
     }

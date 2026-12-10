@@ -51,8 +51,14 @@ public class ReportService {
     						.append(r.getTotalAmount()).append('\n');
 
     	}
-    	audit.record(new HotelEvent("REPORT", null, "GENERATED", "manager",
-    			"period=" + from + "/" + to + ", rows=" + list.size(), LocalDateTime.now()));
+    	audit.recordEvent(
+    		    "REPORT",
+    		    null,
+    		    "GENERATED",
+    		    "manager",
+    		    "period=" + from + "/" + to + ", rows=" + list.size(),
+    		    LocalDateTime.now()
+    		);
     	return b.toString();
 
     }

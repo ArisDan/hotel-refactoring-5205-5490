@@ -88,22 +88,22 @@ public class StayService {
         guests.save(r.getGuest());
         rooms.save(r.getRoom());
 
-        audit.record(new HotelEvent(
-            "RESERVATION",
-            id,
-            "CHECKED_IN",
-            actor,
-            "guests=" + (actualAdults + actualChildren)
-                + ", notes=" + TextSanitizer.clean(notes),
-            LocalDateTime.now()
-        ));
+        audit.recordEvent(
+        	    "RESERVATION",
+        	    id,
+        	    "CHECKED_IN",
+        	    actor,
+        	    "guests=" + (actualAdults + actualChildren)
+        	        + ", notes=" + TextSanitizer.clean(notes),
+        	    LocalDateTime.now()
+        	);
 
         if (sendWelcome) {
-            notifications.queueRaw(
-                "TO=" + r.getGuest().getEmail()
-                + "|SUBJECT=Welcome"
-                + "|BODY=Welcome to our hotel. Room "
-                + r.getRoom().getNumber()
+            notifications.queueMessage(
+                r.getGuest().getEmail(),
+                "Welcome",
+                "Welcome to our hotel. Room "
+                    + r.getRoom().getNumber()
             );
         }
 
@@ -174,22 +174,22 @@ public class StayService {
         rooms.save(r.getRoom());
         guests.save(r.getGuest());
 
-        audit.record(new HotelEvent(
-            "RESERVATION",
-            id,
-            "CHECKED_OUT",
-            actor,
-            "extra charges=" + charges
-                + ", total=" + r.getTotalAmount(),
-            LocalDateTime.now()
-        ));
+        audit.recordEvent(
+        	    "RESERVATION",
+        	    id,
+        	    "CHECKED_OUT",
+        	    actor,
+        	    "extra charges=" + charges
+        	        + ", total=" + r.getTotalAmount(),
+        	    LocalDateTime.now()
+        	);
 
         if (emailInvoice) {
-            notifications.queueRaw(
-                "TO=" + r.getGuest().getEmail()
-                + "|SUBJECT=Invoice " + r.getCode()
-                + "|BODY=Total EUR " + r.getTotalAmount()
-                + ", paid EUR " + r.getPaidAmount()
+            notifications.queueMessage(
+                r.getGuest().getEmail(),
+                "Invoice " + r.getCode(),
+                "Total EUR " + r.getTotalAmount()
+                    + ", paid EUR " + r.getPaidAmount()
             );
         }
 
