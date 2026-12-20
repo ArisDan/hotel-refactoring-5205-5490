@@ -9,7 +9,6 @@ import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
-/** Extracted from HotelManager for RF-12 (Large Class). */
 public class GuestService {
 
     private final GuestRepository guests;
@@ -28,7 +27,6 @@ public class GuestService {
             String actor,
             boolean sendWelcome) {
 
-        // Extract guest information from DTO
         String firstName = data.getFirstName();
         String lastName = data.getLastName();
         String email = data.getEmail();
@@ -37,7 +35,6 @@ public class GuestService {
         String documentNumber = data.getDocumentNumber();
         boolean vip = data.isVip();
 
-        // Validate guest information
         validateGuestInput(
             firstName,
             lastName,
@@ -47,7 +44,6 @@ public class GuestService {
             null
         );
 
-        // Create guest
         Guest g = new Guest(
             firstName.trim(),
             lastName.trim(),
@@ -59,10 +55,8 @@ public class GuestService {
 
         g.setVip(vip);
 
-        // Save guest
         g = guests.save(g);
 
-        // Record audit event
         audit.recordEvent(
         	    "GUEST",
         	    g.getId(),
@@ -72,7 +66,6 @@ public class GuestService {
         	    LocalDateTime.now()
         	);
 
-        // Queue welcome notification
         if (sendWelcome) {
             notifications.queueMessage(
                 g.getEmail(),
@@ -94,19 +87,15 @@ public class GuestService {
 
         List<String> errors = new ArrayList<>();
 
-        // Validate first name
         if (firstName == null || firstName.trim().length() < 2)
             errors.add("First name must contain at least 2 characters");
 
-        // Validate last name
         if (lastName == null || lastName.trim().length() < 2)
             errors.add("Last name must contain at least 2 characters");
 
-        // Validate email format
         if (email == null || !email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"))
             errors.add("Valid email is required");
 
-        // Check email uniqueness
         if (email != null) {
             Optional<Guest> existing =
                 guests.findByEmailIgnoreCase(email.trim());
@@ -119,16 +108,13 @@ public class GuestService {
             }
         }
 
-        // Validate phone
         if (phone != null && !phone.isBlank() &&
                 !phone.matches("[+0-9 ()-]{7,25}"))
             errors.add("Invalid phone");
 
-        // Validate country
         if (country == null || country.isBlank())
             errors.add("Country is required");
 
-        // Throw combined validation errors
         if (!errors.isEmpty())
             throw new IllegalArgumentException(
                 String.join("; ", errors)
@@ -141,10 +127,8 @@ public class GuestService {
             String actor,
             boolean sendNotice) {
 
-        // Retrieve existing guest
         Guest g = getGuest(id);
 
-        // Extract guest information from DTO
         String firstName = data.getFirstName();
         String lastName = data.getLastName();
         String email = data.getEmail();
@@ -153,7 +137,6 @@ public class GuestService {
         String documentNumber = data.getDocumentNumber();
         boolean vip = data.isVip();
 
-        // Validate guest information
         validateGuestInput(
             firstName,
             lastName,
@@ -163,10 +146,8 @@ public class GuestService {
             id
         );
 
-        // Record email change
         String changes = g.getEmail() + "->" + email;
 
-        // Update guest information
         g.setFirstName(firstName.trim());
         g.setLastName(lastName.trim());
         g.setEmail(email.trim().toLowerCase());
@@ -175,10 +156,8 @@ public class GuestService {
         g.setDocumentNumber(TextSanitizer.clean(documentNumber));
         g.setVip(vip);
 
-        // Save changes
         guests.save(g);
 
-        // Record audit event
         audit.recordEvent(
         	    "GUEST",
         	    id,
@@ -188,7 +167,6 @@ public class GuestService {
         	    LocalDateTime.now()
         	);
 
-        // Queue profile update notification
         if (sendNotice) {
             notifications.queueMessage(
                 g.getEmail(),

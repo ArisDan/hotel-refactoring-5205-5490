@@ -1,6 +1,5 @@
 package gr.uoi.cse.hotel.service;
 
-/** Shared implementation of the original HotelManager.clean(String). */
 final class TextSanitizer {
     private TextSanitizer() {}
 

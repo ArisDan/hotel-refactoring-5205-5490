@@ -9,7 +9,6 @@ import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
-/** Extracted from HotelManager for RF-12 (Large Class). */
 public class ReservationService {
 
     private final RoomRepository rooms;

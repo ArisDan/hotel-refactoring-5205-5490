@@ -23,27 +23,23 @@ public class GuestController {
         this.manager = manager;
     }
 
-    // Display all guests
     @GetMapping("/guests")
     public String guests(Model m) {
         m.addAttribute("guests", manager.allGuests());
         return "guests";
     }
 
-    // Show new guest form
     @GetMapping("/guests/new")
     public String newGuest() {
         return "guest-form";
     }
 
-    // Show edit guest form
     @GetMapping("/guests/{id}/edit")
     public String editGuest(@PathVariable Long id, Model m) {
         m.addAttribute("guest", manager.getGuest(id));
         return "guest-form";
     }
 
-    // Create guest
     @PostMapping("/guests")
     public String createGuest(
             @ModelAttribute GuestData data,
@@ -78,7 +74,6 @@ public class GuestController {
         }
     }
 
-    // Update guest
     @PostMapping("/guests/{id}")
     public String updateGuest(
             @PathVariable Long id,
@@ -114,7 +109,6 @@ public class GuestController {
         }
     }
 
-    // Preserve required request parameter validation
     private void requireParameter(
             Map<String, String> parameters,
             String name,

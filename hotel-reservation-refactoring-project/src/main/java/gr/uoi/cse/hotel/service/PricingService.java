@@ -9,7 +9,6 @@ import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
-/** Extracted from HotelManager for RF-12 (Large Class). */
 public class PricingService {
 
     private final RoomRepository rooms;
@@ -56,11 +55,9 @@ public class PricingService {
 
     public BigDecimal quoteReservation(PricingRequest request) {
 
-        // 1. Validate room ID
         if (request.getRoomId() == null)
             throw new IllegalArgumentException("Room is required");
 
-        // 2. Validate reservation dates
         if (request.getCheckIn() == null ||
                  request.getCheckOut() == null ||
                  !request.getCheckOut().isAfter(request.getCheckIn()))
@@ -68,13 +65,11 @@ public class PricingService {
                 "Check-out must be after check-in"
             );
 
-        // 3. Retrieve room
         Room room = rooms.findById(request.getRoomId())
             .orElseThrow(() ->
                 new IllegalArgumentException("Room not found")
             );
 
-        // 4. Validate room capacity
         if (request.getAdults() < 1 ||
                 request.getAdults() + request.getChildren() >
     room.getCapacity())
@@ -82,7 +77,6 @@ public class PricingService {
                 "Guest count exceeds room capacity"
             );
 
-        // 5. Calculate price using shared pricing logic (RF-03)
         PricingResult price = calculateReservationPrice(
             room,
             request.isVip(),

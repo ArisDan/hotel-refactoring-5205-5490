@@ -11,11 +11,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
-/**
- * RF-12: Compatibility facade. Existing controllers/tests keep using HotelManager;
- * business responsibilities live in extracted collaborator classes.
- * Transactional boundary remains on the original Spring-managed entry point.
- */
+
 @Service
 @Transactional
 public class HotelManager {

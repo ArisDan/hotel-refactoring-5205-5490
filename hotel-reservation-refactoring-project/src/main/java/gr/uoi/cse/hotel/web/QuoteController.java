@@ -28,7 +28,6 @@ public class QuoteController {
             BindingResult bindingResult,
             Model m) {
 
-        // Validate parameter binding
         if (bindingResult.hasErrors()) {
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
@@ -36,10 +35,8 @@ public class QuoteController {
             );
         }
 
-        // Load available rooms
         m.addAttribute("rooms", manager.activeRooms());
 
-        // Calculate price if a room is selected
         if (request.getRoomId() != null) {
             try {
                 BigDecimal total =

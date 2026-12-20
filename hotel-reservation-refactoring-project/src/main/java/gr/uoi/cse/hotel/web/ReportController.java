@@ -21,13 +21,11 @@ public class ReportController {
         this.manager = manager;
     }
 
-    // Display reports page
     @GetMapping("/reports")
     public String reports() {
         return "reports";
     }
 
-    // Export management report
     @GetMapping("/reports/export")
     public ResponseEntity<String> report(
             @RequestParam
